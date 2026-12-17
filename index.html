@@ -1855,6 +1855,11 @@ document.getElementById('fileUpload').addEventListener('change', async (e)=>{
   if(!file) return;
   showToast('Memproses file…');
   try{
+    // Wait for the initial Firestore load to finish before touching R / the
+    // calibration maps. Otherwise an upload that starts right after page load
+    // either gets rejected by the circuit breaker (load still in progress) or
+    // has R overwritten by initData() finishing afterwards.
+    if(initDataPromise){ showToast('Menunggu data historis selesai dimuat…'); await initDataPromise; showToast('Memproses file…'); }
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type:'array', cellDates:false });
     const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -2575,13 +2580,15 @@ async function sha256Hex(str){
 
 let actionsUnlocked = (sessionStorage.getItem('gilitik_action_unlocked') === '1');
 let revealPromise = null;
+let initDataPromise = null; // resolves when the initial Firestore load has finished (ok or failed)
 
 function revealApp(){
   if(revealPromise) return revealPromise;
   document.getElementById('viewGate').style.display = 'none';
   document.getElementById('appRoot').style.display = '';
   revealPromise = (async ()=>{
-    initData();
+    initDataPromise = initData();
+    await initDataPromise;
   })();
   return revealPromise;
 }
@@ -2611,6 +2618,8 @@ async function tryUnlockActions(pw){
 // needing to click through the visual forms.
 window.gilitikUnlockView = tryUnlockView;
 window.gilitikUnlockActions = tryUnlockActions;
+// Lets the automation wait until the initial data load is done before uploading.
+window.gilitikDataReady = async ()=>{ if(revealPromise) await revealPromise; if(initDataPromise) await initDataPromise; return !!(recordsLoadedOk && calibDataLoadedOk); };
 
 document.getElementById('viewGateForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
